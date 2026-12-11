@@ -2,9 +2,18 @@ FROM python:3.13 AS builder
 
 ARG ANNOTATOR_REPO=https://github.com/biothings/biothings_annotator.git
 ARG ANNOTATOR_BRANCH=main
+ARG ANNOTATOR_COMMIT
 
 WORKDIR /build/annotator
-RUN git clone -b ${ANNOTATOR_BRANCH} --recursive ${ANNOTATOR_REPO} .
+RUN if [ -n "${ANNOTATOR_COMMIT}" ]; then \
+        git init --quiet . && \
+        git remote add origin "${ANNOTATOR_REPO}" && \
+        git fetch --no-tags --depth=1 origin "${ANNOTATOR_COMMIT}" && \
+        git checkout --detach "${ANNOTATOR_COMMIT}" && \
+        git submodule update --init --recursive; \
+    else \
+        git clone --branch "${ANNOTATOR_BRANCH}" --recursive "${ANNOTATOR_REPO}" .; \
+    fi
 RUN git rev-parse HEAD > /build/annotator/version.txt
 RUN pip wheel --wheel-dir=/build/wheels /build/annotator
 
