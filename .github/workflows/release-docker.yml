@@ -1,0 +1,94 @@
+name: Release Docker Image
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - .github/workflows/release-docker.yml
+      - 'docker/**'
+      - pyproject.toml
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-build:
+    name: Validate Docker build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Build the image locally
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./docker
+          build-args: |
+            ANNOTATOR_REPO=${{ github.server_url }}/${{ github.repository }}.git
+            ANNOTATOR_COMMIT=${{ github.sha }}
+          load: true
+          push: false
+          tags: biothings-annotator:workflow-validation
+
+      - name: Verify the image revision
+        shell: bash
+        run: |
+          built_revision=$(docker run --rm --network none --entrypoint /bin/cat \
+            biothings-annotator:workflow-validation /home/annotator/configuration/version.txt)
+          if [[ "$built_revision" != "$GITHUB_SHA" ]]; then
+            printf '::error::Image contains commit %s. Expected %s.\n' "$built_revision" "$GITHUB_SHA"
+            exit 1
+          fi
+
+  build-and-push:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out the release
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate image tags and labels
+        id: meta
+        uses: docker/metadata-action@v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Build and publish the image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./docker
+          build-args: |
+            ANNOTATOR_REPO=${{ github.server_url }}/${{ github.repository }}.git
+            ANNOTATOR_COMMIT=${{ github.sha }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
