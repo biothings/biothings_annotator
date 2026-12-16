@@ -50,7 +50,7 @@ pipeline {
                        sh '''
                           aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 853771734544.dkr.ecr.us-east-1.amazonaws.com
                           '''
-                       docker.build(env.DOCKER_REPO_NAME, "--build-arg SOURCE_FOLDER=./${BUILD_VERSION} --no-cache ./")
+                       docker.build(env.DOCKER_REPO_NAME, "--build-arg SOURCE_FOLDER=./${BUILD_VERSION} --pull --no-cache ./")
                           docker.image(env.DOCKER_REPO_NAME).push("${BUILD_VERSION}")
                     }
                 }
